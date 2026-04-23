@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import {
@@ -20,8 +21,15 @@ import {
   updateUserRoleSchema,
 } from "@/lib/validators";
 
+// ── Shared inline schemas (never use dynamic import() for tRPC inputs) ─────────
+
+const targetUserIdSchema = z.object({ targetUserId: z.string() });
+
 /** Resolve caller's role. Throws FORBIDDEN if not moderator+. */
-async function requireMod(ctx: any) {
+async function requireMod(ctx: {
+  db: any;
+  session: { user: { id: string } };
+}) {
   const profile = await ctx.db.query.userProfiles.findFirst({
     where: eq(userProfiles.userId, ctx.session.user.id),
     columns: { role: true },
@@ -33,11 +41,11 @@ async function requireMod(ctx: any) {
 }
 
 export const moderationRouter = createTRPCRouter({
-  // ── Reports (any user can file) ────────────────────────────────────────────
+  // ── Reports (any authenticated user) ─────────────────────────────────────
 
   /**
    * File a report on a post or comment.
-   * Prevents duplicate reports from the same user on the same target.
+   * Guards against duplicate reports from the same user on the same target.
    */
   createReport: protectedProcedure
     .input(createReportSchema)
@@ -52,7 +60,6 @@ export const moderationRouter = createTRPCRouter({
         ),
         columns: { id: true },
       });
-
       if (existing) {
         throw new TRPCError({
           code: "CONFLICT",
@@ -65,7 +72,7 @@ export const moderationRouter = createTRPCRouter({
         .values({ reporterId: userId, ...input })
         .returning();
 
-      // Notify all moderators about critical reports (crisis_concern)
+      // Urgent: notify all mods immediately for crisis_concern reports
       if (input.reason === "crisis_concern") {
         const mods = await ctx.db.query.userProfiles.findMany({
           where: sql`${userProfiles.role} IN ('moderator', 'admin')`,
@@ -73,12 +80,12 @@ export const moderationRouter = createTRPCRouter({
         });
         if (mods.length > 0) {
           await ctx.db.insert(notifications).values(
-            mods.map((m) => ({
-              userId: m.userId,
-              type: "moderator_action" as const,
-              referenceId: report!.id,
+            mods.map((m: { userId: string }) => ({
+              userId:        m.userId,
+              type:          "moderator_action" as const,
+              referenceId:   report!.id,
               referenceType: "report",
-              message: "Crisis concern report filed — needs urgent review.",
+              message:       "Crisis concern report filed — needs urgent review.",
             })),
           );
         }
@@ -89,10 +96,6 @@ export const moderationRouter = createTRPCRouter({
 
   // ── Mod-only: report queue ─────────────────────────────────────────────────
 
-  /**
-   * Paginated list of reports for the mod queue.
-   * Defaults to pending only. Includes reporter + target preview.
-   */
   listReports: protectedProcedure
     .input(listReportsSchema)
     .query(async ({ ctx, input }) => {
@@ -102,7 +105,7 @@ export const moderationRouter = createTRPCRouter({
       const conditions = [];
 
       if (status) conditions.push(eq(reports.status, status));
-      else conditions.push(eq(reports.status, "pending")); // default
+      else        conditions.push(eq(reports.status, "pending"));
 
       if (cursor) {
         conditions.push(
@@ -120,7 +123,7 @@ export const moderationRouter = createTRPCRouter({
       });
 
       const hasNextPage = rows.length > limit;
-      const items = hasNextPage ? rows.slice(0, limit) : rows;
+      const items       = hasNextPage ? rows.slice(0, limit) : rows;
 
       return {
         items,
@@ -128,7 +131,6 @@ export const moderationRouter = createTRPCRouter({
       };
     }),
 
-  /** Update the status of a report (reviewed / actioned / dismissed). */
   updateReportStatus: protectedProcedure
     .input(updateReportStatusSchema)
     .mutation(async ({ ctx, input }) => {
@@ -146,29 +148,28 @@ export const moderationRouter = createTRPCRouter({
 
   // ── Mod-only: crisis flag queue ────────────────────────────────────────────
 
-  /** List unreviewed crisis flags for the dedicated crisis mod panel. */
-  listCrisisFlags: protectedProcedure.query(async ({ ctx }) => {
-    await requireMod(ctx);
+  listCrisisFlags: protectedProcedure
+    .query(async ({ ctx }) => {
+      await requireMod(ctx);
 
-    return ctx.db.query.crisisFlags.findMany({
-      where: isNull(crisisFlags.reviewedAt),
-      orderBy: desc(crisisFlags.createdAt),
-      with: {
-        post: {
-          columns: {
-            id: true,
-            title: true,
-            content: true,
-            authorId: true,
-            isAnonymous: true,
-            createdAt: true,
+      return ctx.db.query.crisisFlags.findMany({
+        where: isNull(crisisFlags.reviewedAt),
+        orderBy: desc(crisisFlags.createdAt),
+        with: {
+          post: {
+            columns: {
+              id:          true,
+              title:       true,
+              content:     true,
+              authorId:    true,
+              isAnonymous: true,
+              createdAt:   true,
+            },
           },
         },
-      },
-    });
-  }),
+      });
+    }),
 
-  /** Mark a crisis flag as reviewed (optionally adjust severity). */
   reviewCrisisFlag: protectedProcedure
     .input(reviewCrisisFlagSchema)
     .mutation(async ({ ctx, input }) => {
@@ -177,7 +178,7 @@ export const moderationRouter = createTRPCRouter({
       const [updated] = await ctx.db
         .update(crisisFlags)
         .set({
-          reviewedAt: new Date(),
+          reviewedAt:   new Date(),
           reviewedById: ctx.session.user.id,
           ...(input.severity ? { severity: input.severity } : {}),
         })
@@ -190,25 +191,16 @@ export const moderationRouter = createTRPCRouter({
 
   // ── Mod-only: user actions ─────────────────────────────────────────────────
 
-  /**
-   * Take a moderation action against a user:
-   * warn / remove_post / remove_comment / ban_temporary / ban_permanent / unban.
-   *
-   * Also handles the actual data mutation for remove_post and remove_comment
-   * so the mod doesn't need to call the post/comment router separately.
-   */
   takeAction: protectedProcedure
     .input(moderationActionSchema)
     .mutation(async ({ ctx, input }) => {
       const modRole = await requireMod(ctx);
-      const modId = ctx.session.user.id;
+      const modId   = ctx.session.user.id;
 
-      // Only admins can permanently ban
       if (input.action === "ban_permanent" && modRole !== "admin") {
         throw new TRPCError({ code: "FORBIDDEN", message: "Only admins can issue permanent bans." });
       }
 
-      // Prevent mods from actioning other mods/admins
       const targetProfile = await ctx.db.query.userProfiles.findFirst({
         where: eq(userProfiles.userId, input.targetUserId),
         columns: { role: true },
@@ -221,18 +213,14 @@ export const moderationRouter = createTRPCRouter({
         throw new TRPCError({ code: "FORBIDDEN", message: "Cannot action a moderator." });
       }
 
-      // Execute the action
+      // Execute action-specific side effects
       if (input.action === "remove_post" && input.reportId) {
-        // Find the post linked to this report and soft-delete it
         const report = await ctx.db.query.reports.findFirst({
           where: and(eq(reports.id, input.reportId), eq(reports.targetType, "post")),
           columns: { targetId: true },
         });
         if (report) {
-          await ctx.db
-            .update(posts)
-            .set({ deletedAt: new Date() })
-            .where(eq(posts.id, report.targetId));
+          await ctx.db.update(posts).set({ deletedAt: new Date() }).where(eq(posts.id, report.targetId));
         }
       }
 
@@ -242,10 +230,7 @@ export const moderationRouter = createTRPCRouter({
           columns: { targetId: true },
         });
         if (report) {
-          await ctx.db
-            .update(comments)
-            .set({ deletedAt: new Date() })
-            .where(eq(comments.id, report.targetId));
+          await ctx.db.update(comments).set({ deletedAt: new Date() }).where(eq(comments.id, report.targetId));
         }
       }
 
@@ -260,10 +245,9 @@ export const moderationRouter = createTRPCRouter({
           .set({ isBanned: true, banExpiresAt })
           .where(eq(userProfiles.userId, input.targetUserId));
 
-        // Notify the user
         await ctx.db.insert(notifications).values({
-          userId: input.targetUserId,
-          type: "moderator_action",
+          userId:        input.targetUserId,
+          type:          "moderator_action" as const,
           referenceType: "moderation",
           message:
             input.action === "ban_permanent"
@@ -279,36 +263,34 @@ export const moderationRouter = createTRPCRouter({
           .where(eq(userProfiles.userId, input.targetUserId));
 
         await ctx.db.insert(notifications).values({
-          userId: input.targetUserId,
-          type: "moderator_action",
+          userId:        input.targetUserId,
+          type:          "moderator_action" as const,
           referenceType: "moderation",
-          message: "Your account suspension has been lifted.",
+          message:       "Your account suspension has been lifted.",
         });
       }
 
       if (input.action === "warn") {
         await ctx.db.insert(notifications).values({
-          userId: input.targetUserId,
-          type: "moderator_action",
+          userId:        input.targetUserId,
+          type:          "moderator_action" as const,
           referenceType: "moderation",
-          message: `You have received a warning: ${input.reason}`,
+          message:       `You have received a warning: ${input.reason}`,
         });
       }
 
-      // Log the action
       const [action] = await ctx.db
         .insert(moderationActions)
         .values({
-          moderatorId: modId,
-          targetUserId: input.targetUserId,
-          action: input.action,
-          reason: input.reason,
-          reportId: input.reportId,
-          duration: input.durationHours,
+          moderatorId:   modId,
+          targetUserId:  input.targetUserId,
+          action:        input.action,
+          reason:        input.reason,
+          reportId:      input.reportId,
+          duration:      input.durationHours,
         })
         .returning();
 
-      // Mark linked report as actioned
       if (input.reportId) {
         await ctx.db
           .update(reports)
@@ -321,10 +303,6 @@ export const moderationRouter = createTRPCRouter({
 
   // ── Admin-only: role management ────────────────────────────────────────────
 
-  /**
-   * Promote or demote a user's role.
-   * Admin only — mods cannot promote other users to moderator.
-   */
   updateUserRole: protectedProcedure
     .input(updateUserRoleSchema)
     .mutation(async ({ ctx, input }) => {
@@ -332,7 +310,6 @@ export const moderationRouter = createTRPCRouter({
         where: eq(userProfiles.userId, ctx.session.user.id),
         columns: { role: true },
       });
-
       if (!profile || profile.role !== "admin") {
         throw new TRPCError({ code: "FORBIDDEN", message: "Admin access required." });
       }
@@ -347,10 +324,13 @@ export const moderationRouter = createTRPCRouter({
       return updated;
     }),
 
-  /** Get moderation action history for a specific user. Admin/mod only. */
+  /**
+   * Moderation action history for a specific user.
+   * Uses inline z.object — never dynamic import() for tRPC schemas.
+   */
   getUserActionHistory: protectedProcedure
-    .input(import("zod").then(({ z }) => z.object({ targetUserId: z.string() })) as never)
-    .query(async ({ ctx, input }: { ctx: any; input: any }) => {
+    .input(targetUserIdSchema)
+    .query(async ({ ctx, input }) => {
       await requireMod(ctx);
 
       return ctx.db.query.moderationActions.findMany({

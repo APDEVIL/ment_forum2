@@ -15,6 +15,7 @@ import {
 } from "@/server/db/schema";
 import {
   createPostSchema,
+  createTagSchema,
   deletePostSchema,
   getPostSchema,
   listPostsSchema,
@@ -138,6 +139,16 @@ export const postRouter = createTRPCRouter({
             columns: { name: true },
           },
           postTags: { with: { tag: true } },
+          // Include crisis flags so PostDetail can show the CrisisBanner
+          crisisFlags: {
+            columns: {
+              id:              true,
+              severity:        true,
+              autoFlagged:     true,
+              matchedKeywords: true,
+              reviewedAt:      true,
+            },
+          },
         },
       });
 
@@ -146,7 +157,7 @@ export const postRouter = createTRPCRouter({
       // Aggregate reactions by type
       const reactionCounts = await ctx.db
         .select({
-          type: reactions.type,
+          type:  reactions.type,
           count: sql<number>`COUNT(*)`.as("count"),
         })
         .from(reactions)
@@ -181,11 +192,13 @@ export const postRouter = createTRPCRouter({
         author: post.isAnonymous
           ? null
           : {
-              name: post.author.profile?.displayName ?? post.author.name,
-              avatarUrl: post.author.profile?.avatarUrl,
-              role: post.author.profile?.role,
+              name:      post.author?.profile?.displayName ?? post.author?.name ?? null,
+              avatarUrl: post.author?.profile?.avatarUrl ?? null,
+              role:      post.author?.profile?.role ?? "user",
             },
-        tags: post.postTags.map((pt) => pt.tag),
+        tags:          post.postTags.map((pt) => pt.tag),
+        // crisisFlags is now typed from the with clause — no cast needed in component
+        crisisFlags:   post.crisisFlags,
         reactionCounts,
         myReactions,
         isBookmarked,
@@ -344,10 +357,8 @@ export const postRouter = createTRPCRouter({
 
   /** Create a new tag. Moderator+ only. */
   createTag: protectedProcedure
-    .input(
-      import("@/lib/validators").then((m) => m.createTagSchema) as never,
-    )
-    .mutation(async ({ ctx, input }: { ctx: any; input: any }) => {
+    .input(createTagSchema)
+    .mutation(async ({ ctx, input }) => {
       const profile = await ctx.db.query.userProfiles.findFirst({
         where: eq(userProfiles.userId, ctx.session.user.id),
         columns: { role: true },

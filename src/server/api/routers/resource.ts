@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { and, asc, eq } from "drizzle-orm";
+import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "@/server/api/trpc";
 import { resources, userProfiles } from "@/server/db/schema";
@@ -9,8 +10,15 @@ import {
   verifyResourceSchema,
 } from "@/lib/validators";
 
+// ── Shared input schemas (inline — never use dynamic import() for tRPC inputs) ─
+
+const resourceIdSchema = z.object({ resourceId: z.string().uuid() });
+
 /** Helper: assert caller is at least a moderator. */
-async function requireMod(ctx: any) {
+async function requireMod(ctx: {
+  db: any;
+  session: { user: { id: string } };
+}) {
   const profile = await ctx.db.query.userProfiles.findFirst({
     where: eq(userProfiles.userId, ctx.session.user.id),
     columns: { role: true },
@@ -24,34 +32,22 @@ async function requireMod(ctx: any) {
 export const resourceRouter = createTRPCRouter({
   /**
    * List verified resources filtered by category and/or region.
-   * Public — the resource panel is visible to all visitors.
-   * Crisis resources are always surfaced first.
+   * Public — visible to all visitors.
+   * Crisis resources are always surfaced first regardless of filter.
    */
   list: publicProcedure
     .input(listResourcesSchema)
     .query(async ({ ctx, input }) => {
       const conditions = [eq(resources.isVerified, true)];
-
       if (input.category) conditions.push(eq(resources.category, input.category));
-      if (input.region) {
-        // Return global resources + the requested region
-        conditions.push(
-          and(
-            eq(resources.region, input.region),
-          ) as any, // drizzle OR workaround
-        );
-      }
+      if (input.region)   conditions.push(eq(resources.region, input.region));
 
       const rows = await ctx.db.query.resources.findMany({
         where: and(...conditions),
-        // Crisis resources always first, then alphabetical
-        orderBy: [
-          asc(resources.category),
-          asc(resources.title),
-        ],
+        orderBy: [asc(resources.category), asc(resources.title)],
       });
 
-      // Always include global crisis resources regardless of region filter
+      // Always inject global crisis resources on top when filtering by region
       if (input.region) {
         const globalCrisis = await ctx.db.query.resources.findMany({
           where: and(
@@ -60,8 +56,8 @@ export const resourceRouter = createTRPCRouter({
             eq(resources.region, "global"),
           ),
         });
-        const existingIds = new Set(rows.map((r) => r.id));
-        const extras = globalCrisis.filter((r) => !existingIds.has(r.id));
+        const existingIds = new Set(rows.map((r: { id: string }) => r.id));
+        const extras = globalCrisis.filter((r: { id: string }) => !existingIds.has(r.id));
         return [...extras, ...rows];
       }
 
@@ -69,8 +65,7 @@ export const resourceRouter = createTRPCRouter({
     }),
 
   /**
-   * List ALL resources (including unverified) for the mod panel.
-   * Moderator+ only.
+   * List ALL resources including unverified — mod panel only.
    */
   listAll: protectedProcedure
     .input(listResourcesSchema)
@@ -79,38 +74,29 @@ export const resourceRouter = createTRPCRouter({
 
       const conditions = [];
       if (input.category) conditions.push(eq(resources.category, input.category));
-      if (input.region) conditions.push(eq(resources.region, input.region));
+      if (input.region)   conditions.push(eq(resources.region, input.region));
 
       return ctx.db.query.resources.findMany({
         where: conditions.length ? and(...conditions) : undefined,
         orderBy: [asc(resources.isVerified), asc(resources.category), asc(resources.title)],
-        with: { addedBy: { columns: { name: true, email: true } } } as any,
       });
     }),
 
   /**
-   * Submit a new resource for moderation review.
-   * Any authenticated user can suggest a resource;
-   * it starts unverified until a mod approves it.
+   * Any logged-in user can suggest a resource.
+   * Starts unverified until a mod approves.
    */
   suggest: protectedProcedure
     .input(createResourceSchema)
     .mutation(async ({ ctx, input }) => {
       const [resource] = await ctx.db
         .insert(resources)
-        .values({
-          ...input,
-          addedById: ctx.session.user.id,
-          isVerified: false,
-        })
+        .values({ ...input, addedById: ctx.session.user.id, isVerified: false })
         .returning();
       return resource;
     }),
 
-  /**
-   * Verify or unverify a resource. Moderator+ only.
-   * Verified resources appear in the public list.
-   */
+  /** Verify or unverify a resource. Moderator+ only. */
   verify: protectedProcedure
     .input(verifyResourceSchema)
     .mutation(async ({ ctx, input }) => {
@@ -126,12 +112,14 @@ export const resourceRouter = createTRPCRouter({
       return updated;
     }),
 
-  /** Delete a resource. Moderator+ only. */
+  /**
+   * Permanently delete a resource. Moderator+ only.
+   * Input uses inline z.object — never dynamic import() for tRPC schemas.
+   */
   delete: protectedProcedure
-    .input(import("zod").then(({ z }) => z.object({ resourceId: z.string().uuid() })) as never)
-    .mutation(async ({ ctx, input }: { ctx: any; input: any }) => {
+    .input(resourceIdSchema)
+    .mutation(async ({ ctx, input }) => {
       await requireMod(ctx);
-
       await ctx.db.delete(resources).where(eq(resources.id, input.resourceId));
       return { success: true };
     }),

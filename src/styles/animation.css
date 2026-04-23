@@ -1,0 +1,238 @@
+/* ─── animations.css ──────────────────────────────────────────────────────────
+   All @keyframes and animation utility classes.
+   Imported by globals.css. Uses design tokens from theme.css.
+   Respects prefers-reduced-motion.
+─────────────────────────────────────────────────────────────────────────── */
+
+/* ── Keyframes ────────────────────────────────────────────────────────────── */
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fade-out {
+  from { opacity: 1; transform: translateY(0); }
+  to   { opacity: 0; transform: translateY(6px); }
+}
+
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fade-in-down {
+  from { opacity: 0; transform: translateY(-8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slide-in-right {
+  from { opacity: 0; transform: translateX(16px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes slide-in-left {
+  from { opacity: 0; transform: translateX(-16px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.95); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes scale-in-spring {
+  from { opacity: 0; transform: scale(0.9); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* Skeleton loading pulse */
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.4; }
+}
+
+/* Mood fill bar — driven by --mood-pct CSS variable on the element */
+@keyframes mood-fill {
+  from { width: 0%; }
+  to   { width: var(--mood-pct, 50%); }
+}
+
+/* Streak flame flicker */
+@keyframes flicker {
+  0%, 100% { transform: scaleY(1)    rotate(-1deg); }
+  25%       { transform: scaleY(1.04) rotate(1deg);  }
+  50%       { transform: scaleY(0.97) rotate(-0.5deg); }
+  75%       { transform: scaleY(1.02) rotate(0.5deg); }
+}
+
+/* Notification badge pop */
+@keyframes badge-pop {
+  0%   { transform: scale(0.5); opacity: 0; }
+  70%  { transform: scale(1.15); }
+  100% { transform: scale(1);   opacity: 1; }
+}
+
+/* Reaction count increment */
+@keyframes count-up {
+  from { transform: translateY(6px); opacity: 0; }
+  to   { transform: translateY(0);   opacity: 1; }
+}
+
+/* Count decrement */
+@keyframes count-down {
+  from { transform: translateY(-6px); opacity: 0; }
+  to   { transform: translateY(0);    opacity: 1; }
+}
+
+/* Spinner */
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Crisis banner pulse — subtle, not distracting */
+@keyframes crisis-pulse {
+  0%, 100% { border-color: color-mix(in oklch, var(--color-crisis) 40%, transparent); }
+  50%       { border-color: color-mix(in oklch, var(--color-crisis) 70%, transparent); }
+}
+
+/* Shimmer — skeleton highlight sweep */
+@keyframes shimmer {
+  from { background-position: -200% center; }
+  to   { background-position:  200% center; }
+}
+
+/* Accordion open / close */
+@keyframes accordion-down {
+  from { height: 0; opacity: 0; }
+  to   { height: var(--radix-accordion-content-height); opacity: 1; }
+}
+
+@keyframes accordion-up {
+  from { height: var(--radix-accordion-content-height); opacity: 1; }
+  to   { height: 0; opacity: 0; }
+}
+
+/* ── Animation utility classes ────────────────────────────────────────────── */
+
+@layer utilities {
+  .animate-fade-in {
+    animation: fade-in 0.25s ease both;
+  }
+
+  .animate-fade-out {
+    animation: fade-out 0.2s ease both;
+  }
+
+  .animate-fade-in-up {
+    animation: fade-in-up 0.3s ease both;
+  }
+
+  .animate-fade-in-down {
+    animation: fade-in-down 0.25s ease both;
+  }
+
+  .animate-slide-right {
+    animation: slide-in-right 0.2s ease both;
+  }
+
+  .animate-slide-left {
+    animation: slide-in-left 0.2s ease both;
+  }
+
+  .animate-scale-in {
+    animation: scale-in 0.2s ease both;
+  }
+
+  .animate-scale-in-spring {
+    animation: scale-in-spring 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  /* Skeleton elements */
+  .animate-skeleton {
+    animation: skeleton-pulse 1.6s ease-in-out infinite;
+  }
+
+  /* Skeleton with shimmer highlight */
+  .animate-shimmer {
+    background: linear-gradient(
+      90deg,
+      var(--surface-2)    0%,
+      var(--surface-4)    50%,
+      var(--surface-2)    100%
+    );
+    background-size:  200% 100%;
+    animation:        shimmer 1.8s ease-in-out infinite;
+  }
+
+  /* Mood bar fill (set --mood-pct on the element) */
+  .animate-mood-fill {
+    animation: mood-fill 0.8s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  /* Streak flame */
+  .animate-flicker {
+    animation:             flicker 2.4s ease-in-out infinite;
+    transform-origin:      center bottom;
+    display:               inline-block;
+  }
+
+  /* Notification badge appear */
+  .animate-badge-pop {
+    animation: badge-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  /* Reaction count change */
+  .animate-count-up {
+    animation: count-up 0.18s ease both;
+  }
+
+  .animate-count-down {
+    animation: count-down 0.18s ease both;
+  }
+
+  /* Spinner — use on Loader2 icon */
+  .animate-spin-smooth {
+    animation: spin 0.8s linear infinite;
+  }
+
+  /* Crisis banner border pulse */
+  .animate-crisis-pulse {
+    animation: crisis-pulse 2s ease-in-out infinite;
+  }
+
+  /* Staggered list items — add delay via inline style or nth-child */
+  .stagger-1 { animation-delay: 50ms;  }
+  .stagger-2 { animation-delay: 100ms; }
+  .stagger-3 { animation-delay: 150ms; }
+  .stagger-4 { animation-delay: 200ms; }
+  .stagger-5 { animation-delay: 250ms; }
+  .stagger-6 { animation-delay: 300ms; }
+
+  /* Shadcn accordion — mapped to radix content height variable */
+  .animate-accordion-down {
+    animation: accordion-down 0.2s ease-out;
+  }
+
+  .animate-accordion-up {
+    animation: accordion-up 0.2s ease-out;
+  }
+}
+
+/* ── Reduced motion ───────────────────────────────────────────────────────── */
+/*
+   When the user has requested reduced motion, collapse all durations to
+   near-zero. The animations still fire (so JS completion callbacks work)
+   but they're imperceptible.
+*/
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration:   0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration:  0.01ms !important;
+    scroll-behavior:      auto !important;
+  }
+}

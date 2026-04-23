@@ -1,0 +1,116 @@
+/* ─── theme.css ───────────────────────────────────────────────────────────────
+   Single source of truth for all design tokens.
+   globals.css maps these → shadcn's expected variable names.
+   Components reference these directly for non-shadcn values.
+─────────────────────────────────────────────────────────────────────────── */
+
+@layer base {
+  :root {
+    /* ── Warm Green Palette ─────────────────────────────────────────────── */
+    --green-50:  #f0f7e8;
+    --green-100: #d6edbe;
+    --green-200: #b5db8a;
+    --green-300: #8ec455;
+    --green-400: #6aad2a;   /* primary — buttons, key actions              */
+    --green-500: #4e9118;   /* hover state                                 */
+    --green-600: #3a7210;   /* active / pressed                            */
+    --green-700: #285208;
+    --green-800: #1a3c04;
+    --green-900: #0e2601;
+
+    /* ── Dark Surface Scale ─────────────────────────────────────────────── */
+    /* Slight warm (green) tint so green accents feel native, not bolted on */
+    --surface-0: #0d0f0e;  /* true page background                         */
+    --surface-1: #131614;  /* card background                              */
+    --surface-2: #1a1e1b;  /* elevated card / sidebar / popovers           */
+    --surface-3: #222620;  /* input background                             */
+    --surface-4: #2c312a;  /* hover state over surface                     */
+    --surface-5: #383e35;  /* border / divider                             */
+
+    /* ── Text Scale ─────────────────────────────────────────────────────── */
+    --text-primary:   #e8ede5;   /* main body copy                         */
+    --text-secondary: #9da89a;   /* muted / metadata / timestamps          */
+    --text-tertiary:  #636d61;   /* placeholder / disabled / hints         */
+    --text-inverse:   #0d0f0e;   /* text on green / light backgrounds      */
+
+    /* ── Semantic Colors ────────────────────────────────────────────────── */
+    --color-success:     #6aad2a;
+    --color-warning:     #d4872a;
+    --color-danger:      #c0392b;
+    --color-info:        #2e86c1;
+    --color-crisis:      #e74c3c;   /* crisis flags — always urgent, distinct from danger */
+
+    /* ── Reaction Type Colors ───────────────────────────────────────────── */
+    --color-reaction-support:  #6aad2a;   /* support  → green               */
+    --color-reaction-hug:      #d4872a;   /* hug      → amber               */
+    --color-reaction-relate:   #2e86c1;   /* relate   → blue                */
+    --color-reaction-strength: #8e44ad;   /* strength → purple              */
+    --color-reaction-hopeful:  #27ae60;   /* hopeful  → emerald             */
+
+    /* ── Anxiety Level Colors ───────────────────────────────────────────── */
+    --anxiety-1: #6aad2a;  /* minimal  */
+    --anxiety-2: #a8c520;  /* mild     */
+    --anxiety-3: #d4872a;  /* moderate */
+    --anxiety-4: #c0562b;  /* severe   */
+    --anxiety-5: #c0392b;  /* extreme  */
+
+    /* ── Typography ─────────────────────────────────────────────────────── */
+    --font-sans:  "DM Sans",     system-ui, sans-serif;
+    --font-serif: "Fraunces",    Georgia,   serif;
+    --font-mono:  "JetBrains Mono", "Fira Code", monospace;
+
+    /* ── Spacing / Radius ───────────────────────────────────────────────── */
+    --radius-xs: 0.25rem;   /*  4px */
+    --radius-sm: 0.375rem;  /*  6px */
+    --radius-md: 0.5rem;    /*  8px */
+    --radius-lg: 0.75rem;   /* 12px — default card radius                  */
+    --radius-xl: 1rem;      /* 16px */
+    --radius-2xl: 1.5rem;   /* 24px */
+    --radius-full: 9999px;
+
+    /* ── Elevation / Shadow ─────────────────────────────────────────────── */
+    --shadow-xs:  0 1px 2px 0 rgb(0 0 0 / 0.3);
+    --shadow-sm:  0 2px 4px 0 rgb(0 0 0 / 0.35);
+    --shadow-md:  0 4px 12px 0 rgb(0 0 0 / 0.4);
+    --shadow-lg:  0 8px 24px 0 rgb(0 0 0 / 0.5);
+    --shadow-xl:  0 16px 48px 0 rgb(0 0 0 / 0.6);
+    /* Green glow — used on focused / active primary elements */
+    --shadow-glow: 0 0 0 3px color-mix(in oklch, var(--green-400) 25%, transparent);
+
+    /* ── Transitions ────────────────────────────────────────────────────── */
+    --transition-fast:   150ms ease;
+    --transition-base:   200ms ease;
+    --transition-slow:   300ms ease;
+    --transition-spring: 400ms cubic-bezier(0.34, 1.56, 0.64, 1);
+
+    /* ── Z-index Scale ──────────────────────────────────────────────────── */
+    --z-base:    0;
+    --z-raised:  10;
+    --z-dropdown: 100;
+    --z-sticky:   200;
+    --z-overlay:  300;
+    --z-modal:    400;
+    --z-toast:    500;
+  }
+
+  /* ── Light mode overrides ───────────────────────────────────────────────── */
+  .light {
+    --surface-0: #f7f9f5;
+    --surface-1: #ffffff;
+    --surface-2: #f0f5ec;
+    --surface-3: #edf1ea;
+    --surface-4: #e4eddf;
+    --surface-5: #d4ddd0;
+
+    --text-primary:   #1a2018;
+    --text-secondary: #4a5848;
+    --text-tertiary:  #8a9888;
+    --text-inverse:   #ffffff;
+
+    --shadow-xs:  0 1px 2px 0 rgb(0 0 0 / 0.06);
+    --shadow-sm:  0 2px 4px 0 rgb(0 0 0 / 0.08);
+    --shadow-md:  0 4px 12px 0 rgb(0 0 0 / 0.1);
+    --shadow-lg:  0 8px 24px 0 rgb(0 0 0 / 0.14);
+    --shadow-xl:  0 16px 48px 0 rgb(0 0 0 / 0.18);
+  }
+}

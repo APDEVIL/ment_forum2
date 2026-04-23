@@ -1,0 +1,331 @@
+/* ─── typography.css ──────────────────────────────────────────────────────────
+   Font loading, prose rendering for post content, and text utility classes.
+   Imported by globals.css after theme.css so tokens are available.
+─────────────────────────────────────────────────────────────────────────── */
+
+/* ── Google Fonts ─────────────────────────────────────────────────────────── */
+
+/* ── Base type scale ──────────────────────────────────────────────────────── */
+
+@layer base {
+  html {
+    font-family:             var(--font-sans);
+    font-size:               15px;
+    line-height:             1.65;
+    -webkit-font-smoothing:  antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering:          optimizeLegibility;
+    font-feature-settings:   "kern" 1, "liga" 1, "calt" 1;
+  }
+
+  /* Heading defaults — components override size as needed */
+  h1, h2, h3, h4, h5, h6 {
+    font-family:    var(--font-sans);
+    font-weight:    600;
+    line-height:    1.25;
+    letter-spacing: -0.02em;
+    color:          var(--text-primary);
+  }
+
+  h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); }
+  h2 { font-size: clamp(1.375rem, 3vw, 1.875rem); }
+  h3 { font-size: clamp(1.125rem, 2vw, 1.375rem); }
+  h4 { font-size: 1.125rem; }
+  h5 { font-size: 1rem; }
+  h6 { font-size: 0.875rem; }
+
+  p {
+    color:         var(--text-primary);
+    line-height:   1.75;
+    margin-bottom: 0;
+  }
+
+  a {
+    color:                  var(--green-300);
+    text-decoration:        none;
+    text-underline-offset:  3px;
+    transition:             color var(--transition-fast);
+  }
+
+  a:hover {
+    color:           var(--green-200);
+    text-decoration: underline;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--font-mono);
+    font-size:   0.875em;
+  }
+
+  code {
+    background:    color-mix(in oklch, var(--green-400) 10%, var(--surface-2));
+    color:         var(--green-200);
+    padding:       0.125em 0.375em;
+    border-radius: var(--radius-xs);
+    border:        1px solid color-mix(in oklch, var(--green-400) 15%, transparent);
+  }
+
+  pre {
+    background:    var(--surface-2);
+    border:        1px solid var(--surface-5);
+    border-radius: var(--radius-lg);
+    padding:       1rem 1.25rem;
+    overflow-x:    auto;
+    line-height:   1.6;
+  }
+
+  pre code {
+    background:    transparent;
+    border:        none;
+    padding:       0;
+    color:         var(--text-primary);
+    font-size:     0.875rem;
+  }
+
+  blockquote {
+    border-left:  3px solid var(--surface-5);
+    margin:       1rem 0;
+    padding-left: 1.25rem;
+    color:        var(--text-secondary);
+    font-family:  var(--font-serif);
+    font-style:   italic;
+    font-size:    1.0625rem;
+    line-height:  1.7;
+  }
+
+  hr {
+    border:     none;
+    border-top: 1px solid var(--surface-5);
+    margin:     1.5rem 0;
+  }
+
+  strong {
+    font-weight: 600;
+    color:       var(--text-primary);
+  }
+
+  em {
+    color: var(--text-secondary);
+  }
+
+  small {
+    font-size: 0.8125rem;
+    color:     var(--text-secondary);
+  }
+
+  mark {
+    background: color-mix(in oklch, var(--green-400) 25%, transparent);
+    color:      var(--text-primary);
+    padding:    0.1em 0.25em;
+    border-radius: var(--radius-xs);
+  }
+
+  ::placeholder {
+    color:   var(--text-tertiary);
+    opacity: 1;
+  }
+}
+
+/* ── Prose — forum post content ───────────────────────────────────────────── */
+/*
+   Applied via className="prose-forum" on the post content container.
+   Controls rendered HTML from the post body field.
+*/
+
+@layer components {
+  .prose-forum {
+    color:     var(--text-primary);
+    font-size: 15px;
+    max-width: 72ch;
+  }
+
+  .prose-forum > * + * {
+    margin-top: 1rem;
+  }
+
+  .prose-forum p {
+    line-height: 1.8;
+    color:       var(--text-primary);
+  }
+
+  .prose-forum h2 {
+    font-size:   1.25rem;
+    font-weight: 600;
+    margin-top:  1.75rem;
+    margin-bottom: 0.5rem;
+    color:       var(--text-primary);
+  }
+
+  .prose-forum h3 {
+    font-size:   1.0625rem;
+    font-weight: 600;
+    margin-top:  1.5rem;
+    margin-bottom: 0.375rem;
+    color:       var(--text-primary);
+  }
+
+  .prose-forum strong {
+    color:       var(--text-primary);
+    font-weight: 600;
+  }
+
+  .prose-forum em {
+    font-family: var(--font-serif);
+    font-style:  italic;
+    color:       var(--text-secondary);
+  }
+
+  .prose-forum a {
+    color:                 var(--green-300);
+    text-decoration:       underline;
+    text-underline-offset: 3px;
+    transition:            color var(--transition-fast);
+  }
+
+  .prose-forum a:hover {
+    color: var(--green-200);
+  }
+
+  .prose-forum blockquote {
+    border-left:  3px solid var(--surface-5);
+    margin-left:  0;
+    padding:      0.5rem 0 0.5rem 1.25rem;
+    color:        var(--text-secondary);
+    font-family:  var(--font-serif);
+    font-style:   italic;
+    font-size:    1rem;
+    background:   transparent;
+  }
+
+  .prose-forum ul,
+  .prose-forum ol {
+    padding-left: 1.5rem;
+    color:        var(--text-primary);
+    line-height:  1.8;
+  }
+
+  .prose-forum ul { list-style-type: disc; }
+  .prose-forum ol { list-style-type: decimal; }
+
+  .prose-forum li + li {
+    margin-top: 0.375rem;
+  }
+
+  .prose-forum code {
+    font-family:   var(--font-mono);
+    font-size:     0.875em;
+    background:    color-mix(in oklch, var(--green-400) 10%, var(--surface-2));
+    color:         var(--green-200);
+    padding:       0.125em 0.375em;
+    border-radius: var(--radius-xs);
+    border:        1px solid color-mix(in oklch, var(--green-400) 15%, transparent);
+  }
+
+  .prose-forum pre {
+    background:    var(--surface-2);
+    border:        1px solid var(--surface-5);
+    border-radius: var(--radius-lg);
+    padding:       1rem 1.25rem;
+    overflow-x:    auto;
+    font-size:     0.875rem;
+    line-height:   1.6;
+  }
+
+  .prose-forum pre code {
+    background: transparent;
+    border:     none;
+    padding:    0;
+    color:      var(--text-primary);
+  }
+
+  .prose-forum hr {
+    border:     none;
+    border-top: 1px solid var(--surface-5);
+    margin:     1.5rem 0;
+  }
+
+  .prose-forum img {
+    border-radius: var(--radius-lg);
+    max-width:     100%;
+    height:        auto;
+    border:        1px solid var(--surface-5);
+  }
+
+  /* Content warning / TW prefix in posts */
+  .prose-forum .content-warning {
+    display:       inline-flex;
+    align-items:   center;
+    gap:           0.375rem;
+    background:    color-mix(in oklch, var(--color-warning) 12%, var(--surface-2));
+    color:         var(--color-warning);
+    border:        1px solid color-mix(in oklch, var(--color-warning) 30%, transparent);
+    font-size:     0.8125rem;
+    font-weight:   500;
+    padding:       0.25rem 0.625rem;
+    border-radius: var(--radius-full);
+    margin-bottom: 0.75rem;
+  }
+}
+
+/* ── Label / meta text utilities ──────────────────────────────────────────── */
+
+@layer utilities {
+  /* Eyebrow label — small caps, spaced, muted */
+  .text-eyebrow {
+    font-size:      0.6875rem;
+    font-weight:    500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color:          var(--text-tertiary);
+  }
+
+  /* Numeric display (streak count, stat values) */
+  .text-display {
+    font-family:    var(--font-sans);
+    font-weight:    600;
+    letter-spacing: -0.03em;
+    line-height:    1;
+  }
+
+  /* Serif body — blockquote regions, pull quotes */
+  .text-serif {
+    font-family: var(--font-serif);
+    font-style:  italic;
+  }
+
+  /* Monospace inline */
+  .text-mono {
+    font-family: var(--font-mono);
+    font-size:   0.875em;
+  }
+
+  /* Truncate to 1, 2, or 3 lines */
+  .line-clamp-1 {
+    overflow:          hidden;
+    display:           -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+  }
+
+  .line-clamp-2 {
+    overflow:          hidden;
+    display:           -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .line-clamp-3 {
+    overflow:          hidden;
+    display:           -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  /* Tabular numbers — prevents width jitter in counters/charts */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}

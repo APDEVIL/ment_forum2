@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "@/server/api/trpc";
 import {
@@ -20,17 +21,11 @@ import {
 export const commentRouter = createTRPCRouter({
   // ── Public ─────────────────────────────────────────────────────────────────
 
-  /**
-   * List comments for a post — top-level only, ordered oldest-first.
-   * Each comment also carries its reply count. Replies are fetched separately
-   * via getReplies to keep the initial page load lean.
-   */
   list: publicProcedure
     .input(listCommentsSchema)
     .query(async ({ ctx, input }) => {
       const { postId, limit, offset } = input;
 
-      // Verify post exists and is not deleted
       const post = await ctx.db.query.posts.findFirst({
         where: and(eq(posts.id, postId), isNull(posts.deletedAt)),
         columns: { id: true, isLocked: true },
@@ -39,21 +34,17 @@ export const commentRouter = createTRPCRouter({
 
       const rows = await ctx.db
         .select({
-          id: comments.id,
-          postId: comments.postId,
-          authorId: comments.authorId,
-          parentId: comments.parentId,
-          content: comments.content,
+          id:          comments.id,
+          postId:      comments.postId,
+          authorId:    comments.authorId,
+          parentId:    comments.parentId,
+          content:     comments.content,
           isAnonymous: comments.isAnonymous,
-          deletedAt: comments.deletedAt,
-          createdAt: comments.createdAt,
-          updatedAt: comments.updatedAt,
-          voteScore: sql<number>`
-            COALESCE(SUM(${commentVotes.value}), 0)
-          `.as("vote_score"),
-          replyCount: sql<number>`
-            (SELECT COUNT(*) FROM comments r WHERE r.parent_id = ${comments.id} AND r.deleted_at IS NULL)
-          `.as("reply_count"),
+          deletedAt:   comments.deletedAt,
+          createdAt:   comments.createdAt,
+          updatedAt:   comments.updatedAt,
+          voteScore:   sql<number>`COALESCE(SUM(${commentVotes.value}), 0)`.as("vote_score"),
+          replyCount:  sql<number>`(SELECT COUNT(*) FROM comments r WHERE r.parent_id = ${comments.id} AND r.deleted_at IS NULL)`.as("reply_count"),
         })
         .from(comments)
         .leftJoin(commentVotes, eq(commentVotes.commentId, comments.id))
@@ -63,7 +54,6 @@ export const commentRouter = createTRPCRouter({
         .limit(limit)
         .offset(offset);
 
-      // Hydrate author profiles (batch, not N+1)
       const authorIds = [...new Set(rows.filter((r) => !r.isAnonymous).map((r) => r.authorId))];
       const profiles =
         authorIds.length > 0
@@ -74,7 +64,6 @@ export const commentRouter = createTRPCRouter({
           : [];
       const profileMap = Object.fromEntries(profiles.map((p) => [p.userId, p]));
 
-      // If the requester is logged in, attach their own votes
       let myVotes: Record<string, number> = {};
       if (ctx.session?.user) {
         const commentIds = rows.map((r) => r.id);
@@ -93,38 +82,36 @@ export const commentRouter = createTRPCRouter({
         isLocked: post.isLocked,
         items: rows.map((c) => ({
           ...c,
-          // Replace deleted comment content with placeholder
-          content: c.deletedAt ? "[This comment has been removed]" : c.content,
+          content:  c.deletedAt ? "[This comment has been removed]" : c.content,
           authorId: c.isAnonymous ? null : c.authorId,
-          author:
-            c.isAnonymous || c.deletedAt
-              ? null
-              : (profileMap[c.authorId] ?? null),
-          myVote: myVotes[c.id] ?? 0,
+          author:   c.isAnonymous || c.deletedAt ? null : (profileMap[c.authorId] ?? null),
+          myVote:   myVotes[c.id] ?? 0,
         })),
       };
     }),
 
   /**
-   * Get threaded replies for a specific comment.
-   * Called lazily when the user expands "View X replies".
+   * Replies for a single comment — loaded lazily on expand.
+   * Uses a plain inline z.object so tRPC can fully infer the input type.
+   * Never use dynamic import() for router input schemas — it breaks inference.
    */
   getReplies: publicProcedure
     .input(
-      import("zod").then(({ z }) =>
-        z.object({ commentId: z.string().uuid(), limit: z.number().int().max(50).default(20) }),
-      ) as never,
+      z.object({
+        commentId: z.string().uuid(),
+        limit:     z.number().int().min(1).max(50).default(20),
+      }),
     )
-    .query(async ({ ctx, input }: { ctx: any; input: any }) => {
+    .query(async ({ ctx, input }) => {
       const rows = await ctx.db
         .select({
-          id: comments.id,
-          authorId: comments.authorId,
-          content: comments.content,
+          id:          comments.id,
+          authorId:    comments.authorId,
+          content:     comments.content,
           isAnonymous: comments.isAnonymous,
-          deletedAt: comments.deletedAt,
-          createdAt: comments.createdAt,
-          voteScore: sql<number>`COALESCE(SUM(${commentVotes.value}), 0)`.as("vote_score"),
+          deletedAt:   comments.deletedAt,
+          createdAt:   comments.createdAt,
+          voteScore:   sql<number>`COALESCE(SUM(${commentVotes.value}), 0)`.as("vote_score"),
         })
         .from(comments)
         .leftJoin(commentVotes, eq(commentVotes.commentId, comments.id))
@@ -133,7 +120,7 @@ export const commentRouter = createTRPCRouter({
         .orderBy(asc(comments.createdAt))
         .limit(input.limit);
 
-      const authorIds = [...new Set(rows.filter((r: { isAnonymous: any; }) => !r.isAnonymous).map((r: { authorId: any; }) => r.authorId))];
+      const authorIds = [...new Set(rows.filter((r) => !r.isAnonymous).map((r) => r.authorId))];
       const profiles =
         authorIds.length > 0
           ? await ctx.db.query.userProfiles.findMany({
@@ -141,29 +128,23 @@ export const commentRouter = createTRPCRouter({
               columns: { userId: true, displayName: true, avatarUrl: true, role: true },
             })
           : [];
-      const profileMap = Object.fromEntries(profiles.map((p: { userId: any; }) => [p.userId, p]));
+      const profileMap = Object.fromEntries(profiles.map((p) => [p.userId, p]));
 
-      return rows.map((c: { deletedAt: any; content: any; isAnonymous: any; authorId: string | number; }) => ({
+      return rows.map((c) => ({
         ...c,
-        content: c.deletedAt ? "[This comment has been removed]" : c.content,
+        content:  c.deletedAt ? "[This comment has been removed]" : c.content,
         authorId: c.isAnonymous ? null : c.authorId,
-        author: c.isAnonymous || c.deletedAt ? null : (profileMap[c.authorId] ?? null),
+        author:   c.isAnonymous || c.deletedAt ? null : (profileMap[c.authorId] ?? null),
       }));
     }),
 
   // ── Protected ──────────────────────────────────────────────────────────────
 
-  /**
-   * Add a comment or reply.
-   * Sends a notification to the post author (or parent comment author).
-   * Respects the post's isLocked flag.
-   */
   create: protectedProcedure
     .input(createCommentSchema)
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id;
 
-      // Check banned
       const profile = await ctx.db.query.userProfiles.findFirst({
         where: eq(userProfiles.userId, userId),
         columns: { isBanned: true, banExpiresAt: true },
@@ -172,15 +153,13 @@ export const commentRouter = createTRPCRouter({
         throw new TRPCError({ code: "FORBIDDEN", message: "Your account is currently suspended." });
       }
 
-      // Check post exists and is not locked
       const post = await ctx.db.query.posts.findFirst({
         where: and(eq(posts.id, input.postId), isNull(posts.deletedAt)),
-        columns: { authorId: true, isLocked: true, isAnonymous: true },
+        columns: { authorId: true, isLocked: true },
       });
       if (!post) throw new TRPCError({ code: "NOT_FOUND", message: "Post not found" });
       if (post.isLocked) throw new TRPCError({ code: "FORBIDDEN", message: "This post is locked." });
 
-      // If this is a reply, validate parent exists on the same post
       if (input.parentId) {
         const parent = await ctx.db.query.comments.findFirst({
           where: and(eq(comments.id, input.parentId), isNull(comments.deletedAt)),
@@ -198,11 +177,10 @@ export const commentRouter = createTRPCRouter({
 
       if (!comment) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
-      // Notification: reply to a comment
       if (input.parentId) {
         const parent = await ctx.db.query.comments.findFirst({
           where: eq(comments.id, input.parentId),
-          columns: { authorId: true, isAnonymous: true },
+          columns: { authorId: true },
         });
         if (parent && parent.authorId !== userId) {
           await ctx.db.insert(notifications).values({
@@ -214,7 +192,6 @@ export const commentRouter = createTRPCRouter({
           });
         }
       } else if (post.authorId !== userId) {
-        // Notification: new top-level comment on post
         await ctx.db.insert(notifications).values({
           userId: post.authorId,
           type: "comment_reply",
@@ -227,7 +204,6 @@ export const commentRouter = createTRPCRouter({
       return comment;
     }),
 
-  /** Edit a comment's content. Only the author can edit, within soft-delete rules. */
   update: protectedProcedure
     .input(updateCommentSchema)
     .mutation(async ({ ctx, input }) => {
@@ -249,11 +225,6 @@ export const commentRouter = createTRPCRouter({
       return updated;
     }),
 
-  /**
-   * Soft-delete a comment.
-   * Content is replaced with placeholder in list queries.
-   * Moderators can delete any comment.
-   */
   delete: protectedProcedure
     .input(deleteCommentSchema)
     .mutation(async ({ ctx, input }) => {
@@ -283,10 +254,6 @@ export const commentRouter = createTRPCRouter({
       return { success: true };
     }),
 
-  /**
-   * Vote on a comment (+1 helpful / -1 not helpful).
-   * Re-voting with the same value removes the vote (toggle).
-   */
   vote: protectedProcedure
     .input(voteCommentSchema)
     .mutation(async ({ ctx, input }) => {
@@ -301,37 +268,19 @@ export const commentRouter = createTRPCRouter({
 
       if (existing) {
         if (existing.value === input.value) {
-          // Toggle off
-          await ctx.db
-            .delete(commentVotes)
-            .where(
-              and(
-                eq(commentVotes.userId, userId),
-                eq(commentVotes.commentId, input.commentId),
-              ),
-            );
+          await ctx.db.delete(commentVotes).where(
+            and(eq(commentVotes.userId, userId), eq(commentVotes.commentId, input.commentId)),
+          );
           return { voted: false, value: 0 };
         }
-        // Change vote direction
-        await ctx.db
-          .update(commentVotes)
+        await ctx.db.update(commentVotes)
           .set({ value: input.value })
-          .where(
-            and(
-              eq(commentVotes.userId, userId),
-              eq(commentVotes.commentId, input.commentId),
-            ),
-          );
+          .where(and(eq(commentVotes.userId, userId), eq(commentVotes.commentId, input.commentId)));
         return { voted: true, value: input.value };
       }
 
-      await ctx.db.insert(commentVotes).values({
-        userId,
-        commentId: input.commentId,
-        value: input.value,
-      });
+      await ctx.db.insert(commentVotes).values({ userId, commentId: input.commentId, value: input.value });
 
-      // Notify comment author if upvoted
       if (input.value === 1) {
         const comment = await ctx.db.query.comments.findFirst({
           where: eq(comments.id, input.commentId),
