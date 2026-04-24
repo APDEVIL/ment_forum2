@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, asc, desc, eq, ilike, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNull, lt, sql, inArray } from "drizzle-orm";
 
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "@/server/api/trpc";
 import {
@@ -41,16 +41,18 @@ export const postRouter = createTRPCRouter({
       if (category) conditions.push(eq(posts.category, category));
       if (search) conditions.push(ilike(posts.content, `%${search}%`));
 
-      // If filtering by tag, use a subquery on post_tags
-      let tagFilteredIds: string[] | undefined;
+      // 1. Tag Filtering
       if (tagId) {
         const tagRows = await ctx.db
           .select({ postId: postTags.postId })
           .from(postTags)
           .where(eq(postTags.tagId, tagId));
-        tagFilteredIds = tagRows.map((r) => r.postId);
+        
+        const tagFilteredIds = tagRows.map((r) => r.postId);
+        
         if (tagFilteredIds.length === 0) return { items: [], nextCursor: null };
-        conditions.push(sql`${posts.id} = ANY(${tagFilteredIds})`);
+        
+        conditions.push(inArray(posts.id, tagFilteredIds));
       }
 
       // Cursor: posts older than the cursor post
@@ -73,7 +75,7 @@ export const postRouter = createTRPCRouter({
         .select({
           id: posts.id,
           title: posts.title,
-          content: sql<string>`LEFT(${posts.content}, 300)`.as("content"), // preview only
+          content: sql<string>`LEFT(${posts.content}, 300)`.as("content"),
           category: posts.category,
           isAnonymous: posts.isAnonymous,
           authorId: posts.authorId,
@@ -89,32 +91,35 @@ export const postRouter = createTRPCRouter({
         .where(and(...conditions))
         .groupBy(posts.id)
         .orderBy(orderBy)
-        .limit(limit + 1); // fetch one extra to detect next page
+        .limit(limit + 1);
 
       const hasNextPage = rows.length > limit;
       const items = hasNextPage ? rows.slice(0, limit) : rows;
 
-      // Fetch tags for these posts in a single query
+      // 2. Optimized Tag Fetching (Handles UUID arrays safely)
       const postIds = items.map((r) => r.id);
-      const tagRows = postIds.length
-        ? await ctx.db
-            .select({ postId: postTags.postId, tag: tags })
-            .from(postTags)
-            .innerJoin(tags, eq(tags.id, postTags.tagId))
-            .where(sql`${postTags.postId} = ANY(${postIds})`)
-        : [];
+      let tagsByPost: Record<string, any[]> = {};
 
-      const tagsByPost = tagRows.reduce<Record<string, typeof tagRows>>((acc, row) => {
-        (acc[row.postId] ??= []).push(row);
-        return acc;
-      }, {});
+      if (postIds.length > 0) {
+        const tagResults = await ctx.db.query.postTags.findMany({
+          where: inArray(postTags.postId, postIds),
+          with: {
+            tag: true
+          }
+        });
+
+        tagsByPost = tagResults.reduce((acc, curr) => {
+          // Nullish assignment fixes the "Possibly undefined" error
+          (acc[curr.postId] ??= []).push(curr.tag);
+          return acc;
+        }, {} as Record<string, any[]>);
+      }
 
       return {
         items: items.map((post) => ({
           ...post,
-          // Strip author identity for anonymous posts
           authorId: post.isAnonymous ? null : post.authorId,
-          tags: (tagsByPost[post.id] ?? []).map((r) => r.tag),
+          tags: tagsByPost[post.id] ?? [],
         })),
         nextCursor: hasNextPage ? items[items.length - 1]!.id : null,
       };
@@ -139,7 +144,6 @@ export const postRouter = createTRPCRouter({
             columns: { name: true },
           },
           postTags: { with: { tag: true } },
-          // Include crisis flags so PostDetail can show the CrisisBanner
           crisisFlags: {
             columns: {
               id:              true,
@@ -154,7 +158,6 @@ export const postRouter = createTRPCRouter({
 
       if (!post) throw new TRPCError({ code: "NOT_FOUND", message: "Post not found" });
 
-      // Aggregate reactions by type
       const reactionCounts = await ctx.db
         .select({
           type:  reactions.type,
@@ -164,7 +167,6 @@ export const postRouter = createTRPCRouter({
         .where(eq(reactions.postId, input.postId))
         .groupBy(reactions.type);
 
-      // If the requester is logged in, check their personal reactions + bookmark
       let myReactions: string[] = [];
       let isBookmarked = false;
       if (ctx.session?.user) {
@@ -197,7 +199,6 @@ export const postRouter = createTRPCRouter({
               role:      post.author?.profile?.role ?? "user",
             },
         tags:          post.postTags.map((pt) => pt.tag),
-        // crisisFlags is now typed from the with clause — no cast needed in component
         crisisFlags:   post.crisisFlags,
         reactionCounts,
         myReactions,
@@ -207,27 +208,21 @@ export const postRouter = createTRPCRouter({
 
   // ── Protected ──────────────────────────────────────────────────────────────
 
-  /**
-   * Create a new post.
-   * Runs crisis keyword detection before insert and creates a crisisFlag
-   * row automatically if matched. Notifies moderators via notification row.
-   */
   create: protectedProcedure
     .input(createPostSchema)
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id;
 
-      // Check if user is banned
       const profile = await ctx.db.query.userProfiles.findFirst({
         where: eq(userProfiles.userId, userId),
         columns: { isBanned: true, banExpiresAt: true },
       });
+      
       if (profile?.isBanned) {
         const expired = profile.banExpiresAt && profile.banExpiresAt < new Date();
         if (!expired) {
           throw new TRPCError({ code: "FORBIDDEN", message: "Your account is currently suspended." });
         }
-        // Ban has expired — lift it silently
         await ctx.db
           .update(userProfiles)
           .set({ isBanned: false, banExpiresAt: null })
@@ -243,14 +238,12 @@ export const postRouter = createTRPCRouter({
 
       if (!post) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
-      // Insert tag associations
       if (tagIds.length > 0) {
         await ctx.db.insert(postTags).values(
           tagIds.map((tagId) => ({ postId: post.id, tagId })),
         );
       }
 
-      // Crisis keyword detection
       const crisis = detectCrisis(input.content + " " + input.title);
       if (crisis) {
         await ctx.db.insert(crisisFlags).values({
@@ -260,7 +253,6 @@ export const postRouter = createTRPCRouter({
           matchedKeywords: crisis.matchedKeywords,
         });
 
-        // Notify all moderators/admins
         const mods = await ctx.db.query.userProfiles.findMany({
           where: sql`${userProfiles.role} IN ('moderator', 'admin')`,
           columns: { userId: true },
@@ -282,7 +274,6 @@ export const postRouter = createTRPCRouter({
       return post;
     }),
 
-  /** Edit post title, content, category, tags, or anonymous flag. */
   update: protectedProcedure
     .input(updatePostSchema)
     .mutation(async ({ ctx, input }) => {
@@ -302,7 +293,6 @@ export const postRouter = createTRPCRouter({
         .where(eq(posts.id, postId))
         .returning();
 
-      // Replace tags if provided
       if (tagIds !== undefined) {
         await ctx.db.delete(postTags).where(eq(postTags.postId, postId));
         if (tagIds.length > 0) {
@@ -315,10 +305,6 @@ export const postRouter = createTRPCRouter({
       return updated;
     }),
 
-  /**
-   * Soft-delete a post.
-   * The author can delete their own. Mods/admins can delete any.
-   */
   delete: protectedProcedure
     .input(deletePostSchema)
     .mutation(async ({ ctx, input }) => {
@@ -348,14 +334,10 @@ export const postRouter = createTRPCRouter({
       return { success: true };
     }),
 
-  // ── Tags ───────────────────────────────────────────────────────────────────
-
-  /** List all available tags. Used to populate tag selectors in the post form. */
   listTags: publicProcedure.query(async ({ ctx }) => {
     return ctx.db.query.tags.findMany({ orderBy: asc(tags.name) });
   }),
 
-  /** Create a new tag. Moderator+ only. */
   createTag: protectedProcedure
     .input(createTagSchema)
     .mutation(async ({ ctx, input }) => {
@@ -370,9 +352,6 @@ export const postRouter = createTRPCRouter({
       return tag;
     }),
 
-  // ── My posts ───────────────────────────────────────────────────────────────
-
-  /** Get the current user's own posts, including soft-deleted ones. */
   getMyPosts: protectedProcedure.query(async ({ ctx }) => {
     return ctx.db.query.posts.findMany({
       where: eq(posts.authorId, ctx.session.user.id),

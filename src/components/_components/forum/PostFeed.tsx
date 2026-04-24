@@ -14,6 +14,7 @@ export function PostFeed() {
   const params = useSearchParams();
   const category = params.get("category") as PostCategory | null;
   const tagId = params.get("tagId") ?? undefined;
+  // FIXED: Changed "new" to "latest" to match the tRPC backend schema
   const sortBy = (params.get("sortBy") ?? "latest") as "latest" | "top";
   const search = params.get("search") ?? undefined;
 
